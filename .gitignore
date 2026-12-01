@@ -1,0 +1,49 @@
+﻿# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Tests
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Donnees locales
+data/raw/
+data/processed/
+data/production/
+*.parquet
+*.csv
+
+# MLflow
+mlruns/
+mlartifacts/
+mlflow_tracking.db*
+
+# Bases de donnees
+*.db
+*.sqlite
+*.sqlite3
+
+# Resultats et logs
+results/
+logs/
+*.log
+
+# Configuration sensible
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# IDE
+.vscode/
+.idea/
+
+# Systeme
+.DS_Store
+Thumbs.db
