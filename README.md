@@ -58,20 +58,23 @@ Le score retourné par le modèle n'est pas une probabilité de défaut calibré
 | Pytest | Tests automatisés |
 | Docker | Conteneurisation |
 | Git et GitHub | Gestion des versions |
-| GitHub Actions | Pipeline CI/CD prévu |
+| GitHub Actions | Pipeline CI/CD automatisé |
+| GitHub Container Registry (GHCR) | Publication des images Docker |
+| Nginx et Plesk | Reverse proxy HTTPS et gestion du domaine |
 | Streamlit | Interface et visualisation du monitoring prévues |
-| VPS OVHcloud | Environnement de déploiement prévu |
+| VPS OVHcloud | Environnement de déploiement réel |
 
 ## 5. Architecture du projet
 
 ```text
 DeployScoringModel2/
 ├── .github/
-│   └── workflows/         # Pipeline CI/CD
+│   └── workflows/
+│       └── ci-cd.yml      # Pipeline CI/CD
 ├── api/
 │   ├── __init__.py
 │   ├── main.py            # Endpoints FastAPI
-│   ├── model.py           # Chargement et prédiction
+│   ├── model.py           # Chargement, validation métier et prédiction
 │   └── schemas.py         # Validation des requêtes
 ├── models/
 │   └── credit_risk_v3/    # Modèle MLflow exporté
@@ -82,7 +85,7 @@ DeployScoringModel2/
 │   ├── test_model.py
 │   ├── test_api.py
 │   └── test_integration.py
-├── monitoring/           # Surveillance du modèle
+├── monitoring/           # Surveillance du modèle (prévue)
 ├── data/                 # Données locales non versionnées
 ├── .dockerignore
 ├── .gitignore
@@ -155,16 +158,39 @@ La réponse contient les informations suivantes :
 
 L'API contrôle les variables obligatoires, les types de données et les variables inconnues. Les valeurs facultatives manquantes sont acceptées.
 
+### Validation métier
+
+J'ai ajouté des contrôles sur les valeurs incohérentes avant la prédiction.
+
+| Variable | Règle |
+|---|---|
+| `DAYS_BIRTH` | De -36525 à -6575 jours (environ 18 à 100 ans) |
+| `AMT_INCOME_TOTAL`, `AMT_CREDIT`, `AMT_ANNUITY`, `AMT_GOODS_PRICE` | Strictement positives |
+| `CNT_CHILDREN` | Positif ou nul |
+| `CNT_FAM_MEMBERS` | Supérieur ou égal à 1 |
+| `EXT_SOURCE_1`, `EXT_SOURCE_2`, `EXT_SOURCE_3` | Entre 0 et 1 inclus |
+
+Ces règles sont des hypothèses métier retenues pour la démonstration pédagogique, et non des critères bancaires validés sur l'ensemble des données d'entraînement.
+
+### Gestion des erreurs
+
+| Code HTTP | Signification |
+|---|---|
+| 200 | Requête réussie |
+| 422 | Données d'entrée invalides |
+| 500 | Erreur interne de prédiction |
+| 503 | Modèle indisponible |
+
 ## 9. Tests automatisés
 
-J'ai mis en place 28 tests automatisés avec Pytest.
+J'ai mis en place 51 tests automatisés avec Pytest.
 
 | Catégorie | Nombre de tests |
 |---|---:|
-| Chargement du modèle et préparation des données | 10 |
+| Chargement du modèle, préparation et validation des données | 29 |
 | Tests unitaires de l'API | 10 |
-| Tests d'intégration | 8 |
-| Total | 28 |
+| Tests d'intégration | 12 |
+| Total | 51 |
 
 Les tests unitaires de l'API utilisent un modèle simulé afin de vérifier son comportement indépendamment du modèle MLflow.
 
@@ -176,7 +202,9 @@ Les tests d'intégration utilisent le véritable modèle V3 et vérifient notamm
 python -m pytest tests/ -v
 ```
 
-Les 28 tests ont été validés dans l'environnement de développement local.
+Le rapport Pytest du 2 décembre 2026 confirme 51 tests réussis, sans échec, erreur ni test ignoré, en 2,056 secondes. Les tests couvrent notamment les champs obligatoires manquants, les types incorrects, les valeurs hors limites, les bornes autorisées et le retour HTTP 422.
+
+GitHub Actions conserve le rapport XML sous forme d'artefact `pytest-results`.
 
 ## 10. Conteneurisation Docker
 
@@ -201,21 +229,46 @@ docker run -d \
 
 Un contrôle de disponibilité est intégré au Dockerfile.
 
-La construction et la validation de l'image sous Linux seront réalisées lors de la mise en place du pipeline CI/CD.
+La construction et la validation de l'image sous Linux sont réalisées dans GitHub Actions. Une prédiction avec un profil fictif est également testée dans le conteneur avant sa publication.
 
 ## 11. Intégration et déploiement continus
 
-Le pipeline GitHub Actions sera organisé en trois étapes distinctes :
+J'ai mis en place un pipeline GitHub Actions dans `.github/workflows/ci-cd.yml`, organisé en trois jobs distincts :
 
-1. **Test** : installation des dépendances et exécution des tests automatisés.
-2. **Build** : construction, vérification et publication de l'image Docker si les tests réussissent.
-3. **Deploy** : déploiement de l'image sur le VPS OVHcloud.
+1. **Test** : installation des dépendances, exécution de Pytest et publication du rapport de tests.
+2. **Build** : construction de l'image Docker, contrôle de disponibilité, test de prédiction et publication dans GHCR si les tests réussissent.
+3. **Deploy** : connexion SSH au VPS, récupération de l'image correspondant au commit, démarrage avec Docker Compose et contrôle de disponibilité en HTTPS.
 
-L'image sera stockée dans GitHub Container Registry.
+```text
+Push sur main -> Test -> Build -> GHCR -> Deploy -> VPS OVHcloud
+```
 
-L'accès public à l'application sera assuré par Nginx en HTTPS. Les informations de connexion nécessaires au déploiement seront stockées dans les secrets GitHub Actions.
+Les images sont publiées dans `ghcr.io/alexandrebrochet/deployscoringmodel2` avec le SHA Git du commit et le tag `latest`. Le déploiement utilise le SHA pour identifier précisément la version à installer. Les pull requests déclenchent les tests, sans déploiement.
 
-Cette partie est en cours de réalisation.
+### Configuration du déploiement
+
+J'utilise un utilisateur SSH dédié. La clé privée est enregistrée dans le secret GitHub `VPS_SSH_KEY`. Les paramètres `VPS_HOST`, `VPS_USER` et `VPS_KNOWN_HOSTS` sont enregistrés dans les variables GitHub Actions. La clé publique du serveur permet de vérifier son identité lors de la connexion SSH.
+
+Sur le VPS, les fichiers `compose.yaml`, `deploy.sh` et `.env` sont regroupés dans le répertoire `docker/` du domaine Plesk. Le script est exécuté via une autorisation sudo dédiée.
+
+### Environnement cible
+
+| Caractéristique | Configuration |
+|---|---|
+| Hébergement | VPS OVHcloud, Debian 13 |
+| Ressources du serveur | 2 vCPU, environ 3,7 Gio de RAM |
+| Limites du conteneur API | 1 CPU, 1 Gio de RAM |
+| Serveur applicatif | Uvicorn, un worker |
+| Port interne | 127.0.0.1:8000 |
+| Accès externe | Nginx, HTTPS, préfixe `/api/` |
+
+Le contrôle initial au repos a relevé environ 222 Mio de mémoire utilisée par le conteneur. Ce relevé ne constitue pas un test de charge.
+
+L'API est accessible sur le domaine de démonstration avec les chemins `/api/docs`, `/api/health`, `/api/model/info` et `/api/predict`. L'adresse du serveur est conservée dans la configuration GitHub plutôt que répétée dans ce document public.
+
+### Validation du pipeline
+
+Les trois jobs Test, Build et Deploy ont été exécutés avec succès pour le commit `d4d3757`. Le rapport de tests ultérieur confirme également la réussite des 51 tests après l'ajout des validations métier. La réussite des jobs Build et Deploy de cette dernière révision reste à confirmer.
 
 ## 12. Monitoring et optimisation
 
@@ -255,6 +308,8 @@ Les exemples utilisés dans Swagger et les tests automatisés reposent sur des p
 
 Les exemples de données initialement enregistrés dans les artefacts MLflow ont été supprimés sans modifier le modèle sérialisé.
 
+Le déploiement est temporaire. L’API est accessible en HTTPS, mais ne dispose pas d’une authentification applicative ; seuls des profils fictifs doivent être utilisés. Le répertoire parent Plesk n’est pas entièrement contrôlé par root, ce qui constitue un risque résiduel pour le script privilégié.
+
 Le projet constitue une démonstration pédagogique d'une architecture MLOps et n'est pas destiné à prendre de véritables décisions bancaires.
 
 ## 15. État d'avancement
@@ -265,9 +320,11 @@ Le projet constitue une démonstration pédagogique d'une architecture MLOps et 
 - [x] Documentation Swagger
 - [x] Tests unitaires et d'intégration
 - [x] Création du Dockerfile
-- [ ] Validation de l'image Docker
-- [ ] Pipeline CI/CD
-- [ ] Déploiement sur le VPS
+- [x] Validation des valeurs métier
+- [x] Validation de l'image Docker
+- [x] Pipeline CI/CD
+- [x] Déploiement sur le VPS
+- [ ] Confirmation du déploiement de la dernière révision (51 tests)
 - [ ] Monitoring et détection de dérive
 - [ ] Optimisation des performances
 
