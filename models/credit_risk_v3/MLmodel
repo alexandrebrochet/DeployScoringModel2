@@ -1,0 +1,81 @@
+flavors:
+  python_function:
+    cloudpickle_version: 3.1.2
+    code: null
+    env:
+      conda: conda.yaml
+      virtualenv: python_env.yaml
+    loader_module: mlflow.pyfunc.model
+    python_model: python_model.pkl
+    python_version: 3.12.10
+    streamable: false
+is_signature_from_type_hint: false
+mlflow_version: 3.18.0
+model_id: m-737efa92d0c643c791f5a7320a2c9eee
+model_size_bytes: 934960
+model_uuid: m-737efa92d0c643c791f5a7320a2c9eee
+prompts: null
+run_id: a7e7432bc2f64ce99c2301a33b8f3f85
+signature:
+  inputs: '[{"type": "string", "name": "NAME_CONTRACT_TYPE", "required": true}, {"type":
+    "string", "name": "FLAG_OWN_REALTY", "required": true}, {"type": "long", "name":
+    "CNT_CHILDREN", "required": true}, {"type": "double", "name": "AMT_INCOME_TOTAL",
+    "required": true}, {"type": "double", "name": "AMT_CREDIT", "required": true},
+    {"type": "double", "name": "AMT_ANNUITY", "required": true}, {"type": "double",
+    "name": "AMT_GOODS_PRICE", "required": true}, {"type": "string", "name": "NAME_INCOME_TYPE",
+    "required": true}, {"type": "string", "name": "NAME_EDUCATION_TYPE", "required":
+    true}, {"type": "string", "name": "NAME_FAMILY_STATUS", "required": true}, {"type":
+    "string", "name": "NAME_HOUSING_TYPE", "required": true}, {"type": "long", "name":
+    "DAYS_BIRTH", "required": true}, {"type": "string", "name": "OCCUPATION_TYPE",
+    "required": false}, {"type": "double", "name": "CNT_FAM_MEMBERS", "required":
+    true}, {"type": "long", "name": "LIVE_CITY_NOT_WORK_CITY", "required": true},
+    {"type": "double", "name": "EXT_SOURCE_1", "required": false}, {"type": "double",
+    "name": "EXT_SOURCE_2", "required": true}, {"type": "double", "name": "EXT_SOURCE_3",
+    "required": false}, {"type": "double", "name": "AMT_REQ_CREDIT_BUREAU_WEEK", "required":
+    false}, {"type": "double", "name": "AMT_REQ_CREDIT_BUREAU_MON", "required": false},
+    {"type": "double", "name": "AMT_REQ_CREDIT_BUREAU_QRT", "required": false}, {"type":
+    "double", "name": "AMT_REQ_CREDIT_BUREAU_YEAR", "required": false}, {"type": "double",
+    "name": "B_CREDIT_COUNT", "required": false}, {"type": "double", "name": "B_ACTIVE_COUNT",
+    "required": false}, {"type": "double", "name": "B_CLOSED_COUNT", "required": false},
+    {"type": "double", "name": "B_CREDIT_SUM", "required": false}, {"type": "double",
+    "name": "B_CREDIT_MAX", "required": false}, {"type": "double", "name": "B_DEBT_SUM",
+    "required": false}, {"type": "double", "name": "B_DELAY_MONTHS", "required": false},
+    {"type": "double", "name": "B_SEVERE_DELAY_MONTHS", "required": false}, {"type":
+    "double", "name": "PREV_APPLICATION_COUNT", "required": false}, {"type": "double",
+    "name": "PREV_APPROVED_COUNT", "required": false}, {"type": "double", "name":
+    "PREV_REFUSED_COUNT", "required": false}, {"type": "double", "name": "PREV_CANCELED_COUNT",
+    "required": false}, {"type": "double", "name": "PREV_AMT_APPLICATION_MEAN", "required":
+    false}, {"type": "double", "name": "PREV_AMT_APPLICATION_MAX", "required": false},
+    {"type": "double", "name": "PREV_AMT_CREDIT_MEAN", "required": false}, {"type":
+    "double", "name": "PREV_AMT_CREDIT_MAX", "required": false}, {"type": "double",
+    "name": "PREV_CREDIT_DIFF_MEAN", "required": false}, {"type": "double", "name":
+    "PREV_CREDIT_RATIO_MEAN", "required": false}, {"type": "double", "name": "PREV_DAYS_DECISION_MEAN",
+    "required": false}, {"type": "double", "name": "PREV_REFUSED_RATE", "required":
+    false}, {"type": "double", "name": "INST_PAYMENT_COUNT", "required": false}, {"type":
+    "double", "name": "INST_LATE_COUNT", "required": false}, {"type": "double", "name":
+    "INST_PAYMENT_SUM", "required": false}, {"type": "double", "name": "INST_LATE_RATE",
+    "required": false}, {"type": "double", "name": "INST_LATE_DAYS_MEAN", "required":
+    false}, {"type": "double", "name": "POS_MONTH_COUNT", "required": false}, {"type":
+    "double", "name": "POS_DELAY_MONTH_COUNT", "required": false}, {"type": "float",
+    "name": "POS_DPD_MAX", "required": false}, {"type": "float", "name": "POS_DPD_DEF_MAX",
+    "required": false}, {"type": "double", "name": "POS_CREDIT_COUNT", "required":
+    false}, {"type": "double", "name": "POS_DELAY_RATE", "required": false}, {"type":
+    "double", "name": "CC_MONTH_COUNT", "required": false}, {"type": "double", "name":
+    "CC_DELAY_MONTH_COUNT", "required": false}, {"type": "float", "name": "CC_BALANCE_MAX",
+    "required": false}, {"type": "float", "name": "CC_DRAWINGS_SUM", "required": false},
+    {"type": "float", "name": "CC_DPD_MAX", "required": false}, {"type": "double",
+    "name": "CC_BALANCE_MEAN", "required": false}, {"type": "double", "name": "CC_UTILIZATION_MEAN",
+    "required": false}, {"type": "double", "name": "CC_DELAY_RATE", "required": false},
+    {"type": "integer", "name": "HAS_BUREAU_HISTORY", "required": true}, {"type":
+    "integer", "name": "HAS_PREVIOUS_HISTORY", "required": true}, {"type": "integer",
+    "name": "HAS_INSTALLMENTS_HISTORY", "required": true}, {"type": "integer", "name":
+    "HAS_CREDIT_CARD_HISTORY", "required": true}, {"type": "integer", "name": "DAYS_EMPLOYED_ANOM",
+    "required": true}, {"type": "double", "name": "CREDIT_INCOME_PERCENT", "required":
+    true}, {"type": "double", "name": "ANNUITY_INCOME_PERCENT", "required": true},
+    {"type": "double", "name": "CREDIT_TERM", "required": true}, {"type": "double",
+    "name": "DAYS_EMPLOYED_PERCENT", "required": false}]'
+  outputs: '[{"type": "double", "name": "probability_default", "required": true},
+    {"type": "long", "name": "decision_risk", "required": true}]'
+  params: null
+type_hint_from_example: false
+utc_time_created: '2026-11-27 10:17:59.306171'
