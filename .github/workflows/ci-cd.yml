@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+# Évite les exécutions concurrentes sur une même branche
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
 
   # ==================================================
@@ -52,7 +57,118 @@ jobs:
 
       - name: Enregistrement du rapport de tests
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: pytest-results
           path: test-results.xml
+
+  # ==================================================
+  # JOB 2 - CONSTRUCTION ET PUBLICATION DOCKER
+  # ==================================================
+
+  build:
+    name: Construction et publication Docker
+    runs-on: ubuntu-latest
+
+    # Je construis l'image uniquement si les tests réussissent
+    needs: test
+
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+
+    permissions:
+      contents: read
+      packages: write
+
+    env:
+      IMAGE_NAME: ghcr.io/alexandrebrochet/deployscoringmodel2
+
+    steps:
+
+      - name: Récupération du dépôt Git
+        uses: actions/checkout@v5
+
+      - name: Construction de l'image Docker
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
+            --label "org.opencontainers.image.revision=${{ github.sha }}" \
+            -t "$IMAGE_NAME:${{ github.sha }}" \
+            -t "$IMAGE_NAME:latest" .
+
+      - name: Démarrage du conteneur de test
+        run: |
+          docker run -d \
+            --name scoring-test \
+            -p 127.0.0.1:8000:8000 \
+            "$IMAGE_NAME:${{ github.sha }}"
+
+      - name: Vérification de la disponibilité de l'API
+        run: |
+          for i in $(seq 1 30); do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:8000/health; then
+              echo "API disponible"
+              exit 0
+            fi
+            sleep 3
+          done
+
+          echo "L'API n'est pas disponible"
+          exit 1
+
+      - name: Test de prédiction dans le conteneur
+        run: |
+          python3 - <<'PY'
+          import json
+          import urllib.request
+
+          base_url = "http://127.0.0.1:8000"
+
+          # Je récupère le profil fictif défini dans Swagger
+          with urllib.request.urlopen(
+              base_url + "/openapi.json", timeout=10
+          ) as response:
+              schema = json.load(response)
+
+          payload = schema["components"]["schemas"]["PredictionRequest"]["examples"][0]
+
+          # Je réalise une prédiction avec le modèle conteneurisé
+          request = urllib.request.Request(
+              base_url + "/predict",
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST"
+          )
+
+          with urllib.request.urlopen(request, timeout=30) as response:
+              result = json.load(response)
+
+          # Je vérifie la cohérence de la prédiction
+          assert result["model_version"] == "3"
+          assert 0 <= result["probability_default"] <= 1
+          assert result["decision_risk"] in (0, 1)
+          assert result["decision_risk"] == int(
+              result["probability_default"] >= result["threshold"]
+          )
+
+          print(json.dumps(result, indent=2))
+          print("Prédiction Docker validée")
+          PY
+
+      - name: Affichage des logs en cas d'erreur
+        if: failure()
+        run: docker logs scoring-test || true
+
+      - name: Suppression du conteneur de test
+        if: always()
+        run: docker rm -f scoring-test || true
+
+      - name: Connexion à GitHub Container Registry
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io \
+            -u "${{ github.actor }}" \
+            --password-stdin
+
+      - name: Publication de l'image Docker
+        run: |
+          docker push "$IMAGE_NAME:${{ github.sha }}"
+          docker push "$IMAGE_NAME:latest"
