@@ -1,0 +1,51 @@
+# Environnements Python
+.venv/
+venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+
+# Git
+.git/
+.github/
+.gitignore
+
+# Données
+data/
+*.csv
+*.parquet
+*.db
+*.sqlite
+*.sqlite3
+
+# Notebooks et scripts
+notebooks/
+scripts/
+monitoring/
+
+# Tests locaux
+tests/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# MLflow
+mlruns/
+mlartifacts/
+
+# Journaux
+logs/
+*.log
+results/
+
+# Informations sensibles
+.env
+.env.*
+.streamlit/
+
+# IDE
+.vscode/
+.idea/
+
+# Documentation
+README.md
