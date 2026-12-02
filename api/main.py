@@ -1,12 +1,16 @@
 # api/main.py
 
 import logging
+from datetime import datetime, timezone
+from time import perf_counter
+from uuid import uuid4
 
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 
 from api.model import ScoringModel
+from api.logger import create_prediction_logger, write_prediction_log
 from api.schemas import PredictionRequest, PredictionResponse
 
 
@@ -19,9 +23,14 @@ async def lifespan(app: FastAPI):
 
     app.state.scoring_model = ScoringModel()
 
-    yield
+    app.state.prediction_logger = create_prediction_logger()
 
-    app.state.scoring_model = None
+    try:
+        yield
+    finally:
+        app.state.scoring_model = None
+        for handler in app.state.prediction_logger.handlers:
+            handler.close()
 
 
 app = FastAPI(
@@ -30,6 +39,45 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan
 )
+
+
+@app.middleware("http")
+async def log_prediction(request: Request, call_next):
+    """Je mesure les appels de scoring, y compris les requêtes rejetées."""
+    if request.method != "POST" or request.url.path.rstrip("/").split("/")[-1] != "predict":
+        return await call_next(request)
+
+    start = perf_counter()
+    timestamp = datetime.now(timezone.utc).isoformat()
+    request_id = str(uuid4())
+    status_code = 500
+
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        return response
+    finally:
+        outputs = getattr(request.state, "prediction_outputs", None) if status_code == 200 else None
+        event = {
+            "timestamp": timestamp,
+            "request_id": request_id,
+            "endpoint": "/predict",
+            "inputs": getattr(request.state, "prediction_inputs", None),
+            "outputs": outputs,
+            "model_version": outputs.get("model_version") if outputs else None,
+            "inference_time_ms": outputs.get("inference_time_ms") if outputs else None,
+            "response_time_ms": round((perf_counter() - start) * 1000, 4),
+            "status_code": status_code,
+            "error": {
+                422: "Données d'entrée invalides",
+                503: "Modèle indisponible",
+                500: "Erreur interne"
+            }.get(status_code, "Erreur HTTP" if status_code >= 400 else None)
+        }
+        try:
+            write_prediction_log(request.app.state.prediction_logger, event)
+        except Exception:
+            logger.exception("Impossible de journaliser la prédiction")
 
 
 @app.get("/", tags=["Général"])
@@ -89,6 +137,8 @@ def predict(payload: PredictionRequest, request: Request):
     try:
         # Je valide et prépare les données une seule fois
         input_data = model.prepare_input(payload.data)
+        # Je conserve uniquement les entrées validées du modèle.
+        request.state.prediction_inputs = payload.data
 
     except (ValueError, TypeError, OverflowError) as error:
 
@@ -99,7 +149,9 @@ def predict(payload: PredictionRequest, request: Request):
 
     try:
         # Je réalise la prédiction avec MLflow
-        return model.predict(input_data)
+        result = model.predict(input_data)
+        request.state.prediction_outputs = result
+        return result
 
     except Exception as error:
 
