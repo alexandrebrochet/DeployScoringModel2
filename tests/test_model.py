@@ -86,3 +86,40 @@ def test_empty_input(scoring_model):
 
     with pytest.raises(ValueError):
         scoring_model.prepare_input({})
+
+
+@pytest.mark.parametrize("feature, value", [
+    ('DAYS_BIRTH', 1825),
+    ('DAYS_BIRTH', -1825),
+    ('DAYS_BIRTH', -40000),
+    ('AMT_INCOME_TOTAL', 0),
+    ('AMT_INCOME_TOTAL', -1),
+    ('AMT_CREDIT', -1),
+    ('AMT_ANNUITY', 0),
+    ('AMT_GOODS_PRICE', 0),
+    ('CNT_CHILDREN', -1),
+    ('CNT_FAM_MEMBERS', 0),
+    ('EXT_SOURCE_1', -0.1),
+    ('EXT_SOURCE_2', 1.1),
+    ('EXT_SOURCE_3', 1.1),
+])
+def test_invalid_business_value(scoring_model, client_data, feature, value):
+    """Je vérifie le rejet des valeurs métier incohérentes."""
+    client_data[feature] = value
+    with pytest.raises(ValueError, match=feature):
+        scoring_model.prepare_input(client_data)
+
+
+@pytest.mark.parametrize("feature, value", [
+    ("DAYS_BIRTH", -6575),
+    ("DAYS_BIRTH", -36525),
+    ("CNT_CHILDREN", 0),
+    ("CNT_FAM_MEMBERS", 1),
+    ("EXT_SOURCE_1", 0),
+    ("EXT_SOURCE_2", 1),
+])
+def test_valid_business_boundary(scoring_model, client_data, feature, value):
+    """Je vérifie que les bornes autorisées restent acceptées."""
+    client_data[feature] = value
+    df = scoring_model.prepare_input(client_data)
+    assert df[feature].iloc[0] == value

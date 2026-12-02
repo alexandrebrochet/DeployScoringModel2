@@ -169,3 +169,17 @@ def test_real_prediction_missing_required(
 
     assert response.status_code == 422
     assert "AMT_INCOME_TOTAL" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("feature, value", [
+    ('DAYS_BIRTH', 1825),
+    ('AMT_INCOME_TOTAL', 0),
+    ('AMT_CREDIT', -1),
+    ('EXT_SOURCE_2', 1.1),
+])
+def test_real_prediction_invalid_business_value(integration_client, client_data, feature, value):
+    """Je vérifie que l'API rejette les valeurs incohérentes avec HTTP 422."""
+    client_data[feature] = value
+    response = integration_client.post("/predict", json={"data": client_data})
+    assert response.status_code == 422
+    assert feature in response.json()["detail"]

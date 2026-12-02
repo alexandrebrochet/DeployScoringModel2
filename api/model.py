@@ -59,6 +59,27 @@ class ScoringModel:
             ]
         }
 
+    @staticmethod
+    def validate_business_value(name, value):
+        """Je vérifie les plages de valeurs métier de l'API."""
+
+        if name == "DAYS_BIRTH" and not -36525 <= value <= -6575:
+            raise ValueError(f"{name} : âge attendu entre 18 et 100 ans.")
+
+        if name in ("AMT_INCOME_TOTAL", "AMT_CREDIT", "AMT_ANNUITY", "AMT_GOODS_PRICE"):
+            if value <= 0:
+                raise ValueError(f"{name} doit être strictement positif.")
+
+        if name == "CNT_CHILDREN" and value < 0:
+            raise ValueError(f"{name} doit être positif ou nul.")
+
+        if name == "CNT_FAM_MEMBERS" and value < 1:
+            raise ValueError(f"{name} doit être supérieur ou égal à 1.")
+
+        if name in ("EXT_SOURCE_1", "EXT_SOURCE_2", "EXT_SOURCE_3"):
+            if not 0 <= value <= 1:
+                raise ValueError(f"{name} doit être compris entre 0 et 1.")
+
     def prepare_input(self, data: dict):
         """Prépare les données selon la signature MLflow."""
 
@@ -164,6 +185,9 @@ class ScoringModel:
                 raise ValueError(
                     f"Type de variable non pris en charge : {dtype}"
                 )
+
+            # Je contrôle les valeurs métier après la validation des types
+            self.validate_business_value(name, value)
 
         # Je respecte l'ordre des variables du modèle
         return pd.DataFrame(prepared_data, columns=self.features)
