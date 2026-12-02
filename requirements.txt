@@ -1,6 +1,20 @@
-﻿mlflow==3.18.0
-lightgbm==4.7.0
-scikit-learn==1.9.1
-pandas==2.3.3
-numpy==2.5.4
+# Modèle de scoring et traitement des données
+mlflow==3.18.0
 cloudpickle==3.1.2
+lightgbm==4.7.0
+numpy==2.5.4
+pandas==2.3.3
+psutil==7.2.2
+scikit-learn==1.9.1
+scipy==1.18.1
+
+# API FastAPI
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.14.4
+starlette==1.10.0
+
+# Tests automatisés
+pytest==9.2.0
+httpx==0.29.0
+httpx2==2.17.0
