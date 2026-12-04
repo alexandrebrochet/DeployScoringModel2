@@ -61,7 +61,8 @@ Le score retourné par le modèle n'est pas une probabilité de défaut calibré
 | GitHub Actions | Pipeline CI/CD automatisé |
 | GitHub Container Registry (GHCR) | Publication des images Docker |
 | Nginx et Plesk | Reverse proxy HTTPS et gestion du domaine |
-| Streamlit | Interface et visualisation du monitoring prévues |
+| Streamlit et Plotly | Tableau de bord local du monitoring |
+| Evidently | Détection de la dérive des données |
 | VPS OVHcloud | Environnement de déploiement réel |
 
 ## 5. Architecture du projet
@@ -75,22 +76,28 @@ DeployScoringModel2/
 │   ├── __init__.py
 │   ├── main.py            # Endpoints FastAPI
 │   ├── model.py           # Chargement, validation métier et prédiction
-│   └── schemas.py         # Validation des requêtes
+│   ├── schemas.py         # Validation des requêtes
+│   └── logger.py          # Journalisation des appels
 ├── models/
 │   └── credit_risk_v3/    # Modèle MLflow exporté
-├── notebooks/            # Travaux de la première partie
-├── scripts/              # Gestion et validation du modèle
+├── notebooks/            # Modélisation, validation et monitoring
+├── scripts/              # Gestion du modèle et génération de requêtes de test
 ├── tests/
 │   ├── conftest.py
 │   ├── test_model.py
 │   ├── test_api.py
-│   └── test_integration.py
-├── monitoring/           # Surveillance du modèle (prévue)
+│   ├── test_integration.py
+│   └── test_logging.py
+├── monitoring/
+│   └── dashboard.py      # Scoring Monitor
+├── .streamlit/
+│   └── config.toml       # Thème du dashboard
 ├── data/                 # Données locales non versionnées
 ├── .dockerignore
 ├── .gitignore
 ├── Dockerfile
 ├── requirements.txt
+├── requirements-monitoring.txt
 └── README.md
 ```
 
@@ -183,14 +190,15 @@ Ces règles sont des hypothèses métier retenues pour la démonstration pédago
 
 ## 9. Tests automatisés
 
-J'ai mis en place 51 tests automatisés avec Pytest.
+J'ai mis en place 52 tests automatisés avec Pytest.
 
 | Catégorie | Nombre de tests |
 |---|---:|
 | Chargement du modèle, préparation et validation des données | 29 |
 | Tests unitaires de l'API | 10 |
 | Tests d'intégration | 12 |
-| Total | 51 |
+| Journalisation | 1 |
+| Total | 52 |
 
 Les tests unitaires de l'API utilisent un modèle simulé afin de vérifier son comportement indépendamment du modèle MLflow.
 
@@ -268,22 +276,95 @@ L'API est accessible sur le domaine de démonstration avec les chemins `/api/doc
 
 ### Validation du pipeline
 
-Les trois jobs Test, Build et Deploy ont été exécutés avec succès pour le commit `d4d3757`. Le rapport de tests ultérieur confirme également la réussite des 51 tests après l'ajout des validations métier. La réussite des jobs Build et Deploy de cette dernière révision reste à confirmer.
+Les trois jobs Test, Build et Deploy ont été exécutés avec succès pour le commit `d4d3757`. Le rapport de tests ultérieur confirme également la réussite des 51 tests après l'ajout des validations métier. Le pipeline a ensuite été validé après l’ajout de la journalisation. La campagne de 501 appels HTTPS confirme le fonctionnement de l’API déployée et de la collecte des logs.
 
-## 12. Monitoring et optimisation
+## 12. Monitoring et détection des anomalies
 
-Les prochaines étapes du projet porteront sur :
+### 12.1. Collecte et stockage
 
-- La journalisation des appels à l'API.
-- Le stockage sécurisé des données de prédiction.
-- La surveillance des temps de réponse et des erreurs.
-- La détection de la dérive des données.
-- La visualisation des indicateurs avec Streamlit.
-- L'analyse de la consommation CPU et mémoire.
-- L'optimisation des performances d'inférence.
-- La vérification de l'absence de régression des prédictions.
+J'ai ajouté une journalisation automatique des appels à `/predict` au format JSONL. Chaque enregistrement contient l'horodatage, l'identifiant de requête, les entrées et sorties disponibles, la version du modèle, les temps d'inférence et de réponse, le code HTTP et l'erreur éventuelle.
 
-## 13. Notebooks et scripts historiques
+Le fichier `data/production/predictions.jsonl` est conservé sur le VPS grâce à un volume Docker persistant. Je le télécharge via Plesk dans `data/production/predictions_vps.jsonl` pour réaliser les analyses localement. Les logs des tests locaux sont distincts de cette copie du VPS.
+
+### 12.2. Détection des anomalies opérationnelles
+
+J'ai retenu trois seuils indicatifs pour le prototype :
+
+| Indicateur | Seuil d'alerte |
+|---|---:|
+| Taux d'erreur serveur HTTP 5xx | 5 % |
+| Temps d'inférence P95 | 200 ms |
+| Temps de réponse P95 | 500 ms |
+
+Le P95 correspond au 95e percentile des durées des appels réussis. Les erreurs client 4xx sont suivies séparément. Une alerte est déclenchée lorsque la valeur dépasse le seuil retenu.
+
+J'ai testé la détection sur deux scénarios simulés dans le notebook :
+
+| Indicateur | Scénario normal | Scénario dégradé |
+|---|---:|---:|
+| Erreurs serveur | 0 % | 15 % |
+| Inférence P95 | 56,84 ms | 350 ms |
+| Réponse P95 | 89,71 ms | 800 ms |
+| Résultat | Aucune alerte | Trois alertes |
+
+### 12.3. Analyse du data drift
+
+J'utilise Evidently pour comparer les distributions des données collectées à celles du jeu d'entraînement (246 008 observations, séparation stratifiée 80/20, graine 42). Je retiens cinq variables pour cette étude : `AMT_INCOME_TOTAL`, `AMT_CREDIT`, `EXT_SOURCE_2`, `EXT_SOURCE_3` et `CREDIT_INCOME_PERCENT`.
+
+Les rapports utilisent la distance de Wasserstein normalisée, avec un seuil individuel de 0,1 pour les expérimentations réalisées. Le seuil de dérive globale est de 50 % des variables évaluées.
+
+| Scénario | Variables en dérive | Proportion | Dérive globale |
+|---|---:|---:|---|
+| Population normale simulée (500 profils) | 1/5 | 20 % | Non |
+| Population avec dérive simulée (500 profils) | 5/5 | 100 % | Oui |
+| Profils synthétiques envoyés au VPS (501 prédictions) | 5/5 | 100 % | Oui |
+
+Dans le scénario normal, le ratio crédit/revenu présente une dérive malgré l'absence de dérive globale. L'échantillonnage indépendant des variables peut modifier leurs dépendances et expliquer ce résultat.
+
+Les profils envoyés au VPS sont générés artificiellement. Leurs distributions diffèrent de celles du jeu d'entraînement. La dérive détectée valide le fonctionnement du dispositif, mais ne démontre pas une évolution réelle des demandeurs de crédit ni une baisse de performance du modèle.
+
+### 12.4. Validation sur le VPS
+
+Le 4 décembre 2026, j'ai analysé 501 appels réels à l'API déployée, réalisés avec des profils synthétiques.
+
+| Indicateur | Résultat |
+|---|---:|
+| Nombre d'appels | 501 |
+| Taux de réussite | 100 % |
+| Erreurs client et serveur | 0 |
+| Inférence P95 | 24,85 ms |
+| Réponse API P95 | 51,02 ms |
+
+Les trois indicateurs opérationnels restent sous leurs seuils. Quelques pics ponctuels sont visibles, sans dépassement des seuils P95. Les durées journalisées correspondent aux mesures côté API, et non à la latence réseau complète du client. Cette campagne séquentielle ne constitue pas un test de charge.
+
+### 12.5. Tableau de bord Scoring Monitor
+
+J'ai développé un tableau de bord local avec Streamlit et Plotly, organisé en trois pages : vue d'ensemble des performances et alertes, distribution des prédictions V3, et analyse du data drift avec Evidently.
+
+Pour le démarrer depuis la racine du projet, dans l'environnement virtuel :
+
+```powershell
+python -m pip install -r requirements-monitoring.txt
+python -m streamlit run monitoring/dashboard.py
+```
+
+Le dashboard utilise les fichiers locaux suivants :
+
+- `data/production/predictions_vps.jsonl` : copie des logs du VPS.
+- `data/reference/application_train_light.parquet` : données préparées de la première partie, utilisées pour reconstruire le jeu de référence.
+- `results/monitoring/drift_normal.html` et `drift_simule.html` : rapports générés par le notebook `05_monitoring_data_drift.ipynb`.
+
+Ces données et rapports générés ne sont pas fournis dans Git. Ils doivent être récupérés ou régénérés localement. Pour générer de nouveaux appels de test, j'utilise `python -m scripts.generate_monitoring_requests` depuis la racine du projet, après avoir vérifié l'adresse de l'API dans le script.
+
+L'analyse des logs est lancée depuis le dashboard lorsque le nombre de prédictions V3 atteint 500. Chaque variable évaluée doit également disposer d'au moins 500 valeurs renseignées dans les deux populations. Ce minimum est un choix pédagogique, non une exigence d'Evidently. Le rapport est enregistré dans `results/monitoring/drift_production.html`.
+
+### 12.6. Limites et prochaine étape
+
+La collecte est automatique sur le VPS, tandis que le transfert et le lancement de l'analyse de dérive restent à la demande. Le prototype ne nécessite aucun service de monitoring supplémentaire sur le VPS. Il ne traite que des profils fictifs et ne mesure pas la performance prédictive en production en l'absence de résultats réels de remboursement.
+
+La prochaine étape consiste à profiler l'API, mesurer les ressources CPU et mémoire, tester des optimisations et vérifier l'absence de régression avant le déploiement de la version optimisée.
+
+## 13. Notebooks et scripts
 
 Les notebooks de la première partie sont conservés afin de documenter la préparation des données, les expérimentations, la sélection du modèle et sa validation.
 
@@ -293,6 +374,7 @@ Les notebooks de la première partie sont conservés afin de documenter la prép
 | 02_comparaison_imputation_mediane_knn_iterative | Comparaison des méthodes d'imputation |
 | 03_modelisation_scoring_cv_mlflow_final_v3 | Entraînement et sélection du modèle |
 | 04_validation_serving_mlflow_v3 | Validation du serving MLflow |
+| 05_monitoring_data_drift | Analyse du drift et des anomalies opérationnelles |
 
 Les scripts permettent d'exporter le modèle, de préparer sa publication et de vérifier la conformité du modèle exporté.
 
@@ -324,8 +406,8 @@ Le projet constitue une démonstration pédagogique d'une architecture MLOps et 
 - [x] Validation de l'image Docker
 - [x] Pipeline CI/CD
 - [x] Déploiement sur le VPS
-- [ ] Confirmation du déploiement de la dernière révision (51 tests)
-- [ ] Monitoring et détection de dérive
+- [x] Validation du déploiement avec journalisation
+- [x] Monitoring et détection de dérive
 - [ ] Optimisation des performances
 
 ---

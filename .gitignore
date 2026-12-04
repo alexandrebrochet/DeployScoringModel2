@@ -13,6 +13,7 @@ __pycache__/
 htmlcov/
 
 # Donnees locales
+documents_perso
 data/raw/
 data/processed/
 data/production/
@@ -47,3 +48,9 @@ logs/
 # Systeme
 .DS_Store
 Thumbs.db
+
+# Données de référence pour le monitoring
+data/reference/
+
+# Rapports de tests
+test-results.xml
