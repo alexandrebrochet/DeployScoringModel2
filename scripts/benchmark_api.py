@@ -24,7 +24,7 @@ RESULTS_DIR = PROJECT_DIR / "results" / "optimisation"
 RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
 # À modifier uniquement après optimisation
-BENCHMARK_NAME = "avant"
+BENCHMARK_NAME = "apres"
 
 
 def generate_profiles(n, seed):

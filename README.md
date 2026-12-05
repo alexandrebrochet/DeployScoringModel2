@@ -80,8 +80,8 @@ DeployScoringModel2/
 │   └── logger.py          # Journalisation des appels
 ├── models/
 │   └── credit_risk_v3/    # Modèle MLflow exporté
-├── notebooks/            # Modélisation, validation et monitoring
-├── scripts/              # Gestion du modèle et génération de requêtes de test
+├── notebooks/            # Modélisation, validation, monitoring et optimisation
+├── scripts/              # Gestion du modèle, benchmarks et profiling
 ├── tests/
 │   ├── conftest.py
 │   ├── test_model.py
@@ -210,7 +210,7 @@ Les tests d'intégration utilisent le véritable modèle V3 et vérifient notamm
 python -m pytest tests/ -v
 ```
 
-Le rapport Pytest du 2 décembre 2026 confirme 51 tests réussis, sans échec, erreur ni test ignoré, en 2,056 secondes. Les tests couvrent notamment les champs obligatoires manquants, les types incorrects, les valeurs hors limites, les bornes autorisées et le retour HTTP 422.
+Le rapport Pytest du 2 décembre 2026 confirme 51 tests réussis. Après ajout du test de journalisation et lors de l’expérimentation S1, les 52 tests ont réussi localement. Les tests couvrent notamment les champs obligatoires manquants, les types incorrects, les valeurs hors limites, les bornes autorisées et le retour HTTP 422.
 
 GitHub Actions conserve le rapport XML sous forme d'artefact `pytest-results`.
 
@@ -358,13 +358,43 @@ Ces données et rapports générés ne sont pas fournis dans Git. Ils doivent ê
 
 L'analyse des logs est lancée depuis le dashboard lorsque le nombre de prédictions V3 atteint 500. Chaque variable évaluée doit également disposer d'au moins 500 valeurs renseignées dans les deux populations. Ce minimum est un choix pédagogique, non une exigence d'Evidently. Le rapport est enregistré dans `results/monitoring/drift_production.html`.
 
-### 12.6. Limites et prochaine étape
+### 12.6. Limites
 
 La collecte est automatique sur le VPS, tandis que le transfert et le lancement de l'analyse de dérive restent à la demande. Le prototype ne nécessite aucun service de monitoring supplémentaire sur le VPS. Il ne traite que des profils fictifs et ne mesure pas la performance prédictive en production en l'absence de résultats réels de remboursement.
 
-La prochaine étape consiste à profiler l'API, mesurer les ressources CPU et mémoire, tester des optimisations et vérifier l'absence de régression avant le déploiement de la version optimisée.
+## 13. Optimisation des performances
 
-## 13. Notebooks et scripts
+J'ai utilisé `cProfile` pour identifier les traitements les plus coûteux. La préparation des données représente environ 49 % du temps profilé (hors HTTP).
+
+J'ai testé deux stratégies :
+
+- **S1 — Optimisation de la préparation des données** : utilisation de NumPy et mise en cache des informations du schéma. Le temps moyen de préparation local passe de 2,75 à 0,61 ms (−77,92 %).
+- **S2 — Appel direct au modèle Python** : gain moyen de 0,80 ms, mais contournement de la validation native MLflow. Je ne retiens pas cette stratégie.
+
+Je conserve S1, le modèle V3, la validation MLflow et les ressources matérielles existantes.
+
+### Résultats en production
+
+J'ai comparé deux benchmarks de 500 requêtes séquentielles, avec 20 requêtes de préchauffage, les mêmes profils synthétiques (graine 42) et les mêmes limites Docker.
+
+| Indicateur | Avant | Après | Évolution |
+|---|---:|---:|---:|
+| Inférence moyenne | 16,67 ms | 17,87 ms | +7,21 % |
+| Réponse API moyenne | 35,23 ms | 23,93 ms | −32,08 % |
+| Réponse API P95 | 55,18 ms | 34,61 ms | −37,27 % |
+| Latence HTTP moyenne | 64,32 ms | 51,85 ms | −19,38 % |
+| Débit | 15,53 req/s | 19,26 req/s | +24,03 % |
+| Pic CPU observé | 98,03 % | 81,03 % | −17,34 % |
+| Pic RAM observé | 243 MiB | 219,40 MiB | −9,71 % |
+| Erreurs | 0 | 0 | Identique |
+
+Le gain concerne surtout les traitements internes hors inférence (18,56 à 6,06 ms). Les 500 profils produisent les mêmes scores et décisions avant et après S1. L'expérience S2 sur 61 503 observations confirme également l'identité des prédictions et des indicateurs de biais étudiés pour cette expérience ; elle ne constitue pas un audit exhaustif de l'équité.
+
+Les mesures ont été réalisées à des moments différents. La charge du serveur, le réseau et l'état du conteneur peuvent influencer les résultats. Les relevés CPU/RAM ne sont pas horodatés et les benchmarks ne constituent pas un test de montée en charge. Je n'attribue donc pas l'intégralité des gains à S1.
+
+Les résultats et la démarche sont présentés dans `notebooks/06_optimisation_performances.ipynb`.
+
+## 14. Notebooks et scripts
 
 Les notebooks de la première partie sont conservés afin de documenter la préparation des données, les expérimentations, la sélection du modèle et sa validation.
 
@@ -375,6 +405,7 @@ Les notebooks de la première partie sont conservés afin de documenter la prép
 | 03_modelisation_scoring_cv_mlflow_final_v3 | Entraînement et sélection du modèle |
 | 04_validation_serving_mlflow_v3 | Validation du serving MLflow |
 | 05_monitoring_data_drift | Analyse du drift et des anomalies opérationnelles |
+| 06_optimisation_performances | Profiling, optimisations et comparaison avant/après |
 
 Les scripts permettent d'exporter le modèle, de préparer sa publication et de vérifier la conformité du modèle exporté.
 
@@ -382,7 +413,36 @@ La réexécution des travaux historiques nécessite les données d'origine, les 
 
 Ces éléments ne sont pas nécessaires pour démarrer l'API ou exécuter les tests automatisés.
 
-## 14. Sécurité et confidentialité
+### Réexécution des notebooks de monitoring et d'optimisation
+
+Depuis l'environnement virtuel, installer les dépendances de monitoring et le support Jupyter si nécessaire :
+
+```powershell
+python -m pip install -r requirements-monitoring.txt
+python -m pip install ipykernel matplotlib pyarrow
+```
+
+Sélectionner le kernel Python de cet environnement dans Jupyter ou VS Code.
+
+Le notebook 06 utilise les fichiers locaux suivants, exclus de Git :
+
+```text
+ data/reference/application_train_light.parquet
+ data/production/predictions_vps.jsonl
+ data/production/predictions_vps_apres.jsonl
+ results/optimisation/benchmark_avant.json
+ results/optimisation/benchmark_apres.json
+ results/optimisation/benchmark_s1.json
+ results/optimisation/benchmark_s2.json
+ results/optimisation/benchmark_avant_resources_clean.csv
+ results/optimisation/benchmark_apres_resources_clean.csv
+```
+
+Le fichier Parquet provient des données préparées de la première partie. Les logs sont téléchargés depuis Plesk. Les fichiers de benchmark sont les résultats des expériences déjà réalisées ; le notebook les relit sans relancer les benchmarks. Je conserve ces fichiers localement pour la soutenance et garde les sorties des notebooks exécutés pour permettre la consultation des résultats après clonage.
+
+Les scripts `benchmark_api.py`, `profile_model.py` et `benchmark_preparation.py` documentent les mesures. Pour reproduire le benchmark de préparation S1, conserver également la copie initiale `results/optimisation/model_avant.py`. Un nouveau benchmark sur la version finale ne permet pas de reconstituer à l'identique les mesures historiques de la version initiale.
+
+## 15. Sécurité et confidentialité
 
 Les données brutes, les données préparées, les données de production, les environnements virtuels et les fichiers de configuration sensibles sont exclus du dépôt Git.
 
@@ -394,7 +454,7 @@ Le déploiement est temporaire. L’API est accessible en HTTPS, mais ne dispose
 
 Le projet constitue une démonstration pédagogique d'une architecture MLOps et n'est pas destiné à prendre de véritables décisions bancaires.
 
-## 15. État d'avancement
+## 16. État d'avancement
 
 - [x] Préparation et sélection du modèle
 - [x] Exportation du modèle MLflow V3
@@ -408,7 +468,8 @@ Le projet constitue une démonstration pédagogique d'une architecture MLOps et 
 - [x] Déploiement sur le VPS
 - [x] Validation du déploiement avec journalisation
 - [x] Monitoring et détection de dérive
-- [ ] Optimisation des performances
+- [x] Optimisation des performances et comparaison avant/après
+- [ ] Vérification finale du pipeline CI/CD de la version optimisée
 
 ---
 
