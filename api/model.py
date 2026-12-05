@@ -39,6 +39,24 @@ class ScoringModel:
         self.input_schema = self.signature.inputs
         self.features = self.input_schema.input_names()
 
+        # Je précalcule les informations utilisées à chaque prédiction.
+        self.feature_set = set(self.features)
+
+        self.feature_specs = [
+            (column.name, column.type.name, column.required)
+            for column in self.input_schema.inputs
+        ]
+
+        self.integer_limits = {
+            "integer": np.iinfo(np.int32),
+            "long": np.iinfo(np.int64)
+        }
+
+        self.float_limits = {
+            "float": np.finfo(np.float32).max,
+            "double": np.finfo(np.float64).max
+        }
+
     def get_info(self):
         """Retourne les informations du modèle."""
 
@@ -83,8 +101,8 @@ class ScoringModel:
     def prepare_input(self, data: dict):
         """Prépare les données selon la signature MLflow."""
 
-        # Je vérifie les variables inconnues
-        unknown_features = sorted(set(data) - set(self.features))
+        # Je vérifie les variables inconnues.
+        unknown_features = sorted(set(data) - self.feature_set)
 
         if unknown_features:
             raise ValueError(
@@ -93,39 +111,37 @@ class ScoringModel:
 
         prepared_data = {}
 
-        for column in self.input_schema.inputs:
+        for name, dtype, required in self.feature_specs:
 
-            name = column.name
-            dtype = column.type.name
             value = data.get(name)
 
-            # Je vérifie les variables obligatoires
-            if column.required and value is None:
+            # Je vérifie les variables obligatoires.
+            if required and value is None:
                 raise ValueError(
                     f"Variable obligatoire manquante : {name}"
                 )
 
-            # Les valeurs facultatives manquantes sont conservées
+            # Je conserve les valeurs facultatives manquantes.
             if value is None:
 
                 if dtype == "string":
-                    prepared_data[name] = pd.Series(
+                    prepared_data[name] = np.array(
                         [None], dtype="object"
                     )
 
                 elif dtype == "float":
-                    prepared_data[name] = pd.Series(
+                    prepared_data[name] = np.array(
                         [np.nan], dtype="float32"
                     )
 
                 else:
-                    prepared_data[name] = pd.Series(
+                    prepared_data[name] = np.array(
                         [np.nan], dtype="float64"
                     )
 
                 continue
 
-            # Je respecte les types attendus par MLflow
+            # Je respecte les types attendus par MLflow.
             if dtype == "string":
 
                 if not isinstance(value, str):
@@ -133,7 +149,7 @@ class ScoringModel:
                         f"{name} doit être une chaîne de caractères."
                     )
 
-                prepared_data[name] = pd.Series(
+                prepared_data[name] = np.array(
                     [value], dtype="object"
                 )
 
@@ -142,21 +158,27 @@ class ScoringModel:
                 if isinstance(value, bool) or not isinstance(
                     value, (int, float)
                 ):
-                    raise ValueError(f"{name} doit être un entier.")
+                    raise ValueError(
+                        f"{name} doit être un entier."
+                    )
 
                 if not np.isfinite(value) or int(value) != value:
-                    raise ValueError(f"{name} doit être un entier valide.")
+                    raise ValueError(
+                        f"{name} doit être un entier valide."
+                    )
 
                 target_dtype = (
                     "int32" if dtype == "integer" else "int64"
                 )
 
-                limits = np.iinfo(target_dtype)
+                limits = self.integer_limits[dtype]
 
                 if not limits.min <= int(value) <= limits.max:
-                    raise ValueError(f"{name} dépasse les limites autorisées.")
+                    raise ValueError(
+                        f"{name} dépasse les limites autorisées."
+                    )
 
-                prepared_data[name] = pd.Series(
+                prepared_data[name] = np.array(
                     [int(value)], dtype=target_dtype
                 )
 
@@ -165,7 +187,9 @@ class ScoringModel:
                 if isinstance(value, bool) or not isinstance(
                     value, (int, float)
                 ):
-                    raise ValueError(f"{name} doit être numérique.")
+                    raise ValueError(
+                        f"{name} doit être numérique."
+                    )
 
                 target_dtype = (
                     "float32" if dtype == "float" else "float64"
@@ -173,11 +197,13 @@ class ScoringModel:
 
                 if (
                     not np.isfinite(value)
-                    or abs(value) > np.finfo(target_dtype).max
+                    or abs(value) > self.float_limits[dtype]
                 ):
-                    raise ValueError(f"{name} doit être un nombre fini valide.")
+                    raise ValueError(
+                        f"{name} doit être un nombre fini valide."
+                    )
 
-                prepared_data[name] = pd.Series(
+                prepared_data[name] = np.array(
                     [value], dtype=target_dtype
                 )
 
@@ -186,12 +212,17 @@ class ScoringModel:
                     f"Type de variable non pris en charge : {dtype}"
                 )
 
-            # Je contrôle les valeurs métier après la validation des types
+            # Je conserve les contrôles métier existants.
             self.validate_business_value(name, value)
 
-        # Je respecte l'ordre des variables du modèle
-        return pd.DataFrame(prepared_data, columns=self.features)
-
+        # Je construis directement le DataFrame à partir
+        # des tableaux NumPy en respectant l'ordre des variables.
+        return pd.DataFrame(
+            prepared_data,
+            columns=self.features
+        )
+    
+    
     def predict(self, input_data: pd.DataFrame):
         """Calcule le score et la classe de risque."""
 
